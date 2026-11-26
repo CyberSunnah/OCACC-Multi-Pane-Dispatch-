@@ -1,0 +1,44 @@
+{
+  "summary": "Tested the Regional Fundamentals Deployment Day and Night exercises on the backend (engine unit tests plus websocket) and in the UI with Playwright, and re-checked Alpha. Found and fixed one CRITICAL bug: day_exercise.tick() crashed with KeyError 'callId' whenever a regional unit arrived at its call. RegionalExercise._on_cleared pops callId before the base tick reads it, so the hub _exercise_loop task died and the exercise froze on the first arrival. After the fix: 47/47 backend tests pass (22 new regional + 25 existing alpha). UI checks passed: Day roster (23 markers, all SDG at SDCOR), Night roster (17 markers, clock 03:22), no flash at start, NTF -> ENR -> unit and call vanish on arrival (~42 s), SDG 2-move Good job, SDG 1-move undone with mistake +1 and 'SDG' flash, PR Sector 3 flash then AP 4588 PRPLA Good job in 1 move, cross-service deploy rejected both ways, Pause/Resume/End, and the Alpha Day exercise.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "WS /api/ws/deployment/regional (day_exercise.DayExercise.tick + RegionalExercise._on_cleared)", "issue": "FIXED BY TESTER: KeyError 'callId' when an ENR regional unit arrived. _on_cleared popped callId before the call was removed, which crashed the exercise loop task and froze the exercise. Swapped the order so the call is removed first, then _on_cleared runs.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "regional_exercise.pr_problems", "issue": "at_primary takes the first ambulance in list order at a primary, not the home-sector one. Case: S4 4588 is borrowed to PRPLA, 4546 comes back and is sent to PRPLA. 4546 is flagged 'should be at PRALF' and the borrowed 4588 is never flagged. It should prefer the unit whose home sector matches the primary."},
+      {"endpoint": "regional_exercise.pr_problems", "issue": "A PR unit that comes back AVA at an SDG hospital (Cornwall/Winchester/Glengarry) makes the 'SDG' polygon flash, because area_at uses the unit's position. It should flash the unit's home PR sector."},
+      {"endpoint": "regional_exercise._assess", "issue": "When the EOS rule applies (eos_ok), any number of extra moves is accepted. Alpha allows only need+1. Confirm this is intended."},
+      {"endpoint": "deployment.exercise_action", "issue": "Wording: 'Day exercise is not running' is returned for the regional Night exercise too."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DeploymentMap exerciseAction", "issue": "Pause/Resume/End do not send the period, so the command result line reads '> Day pause' / '> Day stop' during a Night exercise.", "selector": "[data-testid=deployment-command-result]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Alpha map: Night button while the Day exercise is running", "issue": "Loads the empty Night preset ('Night preset is not built yet – map cleared'). This silently ends the shared Alpha Day exercise for every user. Consider disabling or hiding Night on Alpha, or rejecting it with a message.", "affected_selectors": ["[data-testid=deployment-preset-night]"]}
+    ],
+    "design_issues": [
+      {"screen": "Regional deployment map", "issues": ["Crew labels overlap at SDCOR (Cornwall cluster of 4-5 units)", "After grading, the 'Good job' message is replaced about 4 s later by the next call's message, which is easy to miss"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_regional_exercise.py", "/app/backend/tests/test_day_exercise.py", "/app/test_reports/pytest/pytest_regional.xml"],
+  "action_items": [
+    "Keep the tick() fix in day_exercise.py: remove the call before _on_cleared (subclass hooks may mutate the crew)",
+    "pr_problems: prefer the home-sector ambulance as the primary occupant when several sit at the same primary",
+    "Flash the PR home sector, not the geographic area, for AVA PR units at SDG hospitals",
+    "Send the period with pause/resume/stop from the frontend, or make the result cmd label use ex.period",
+    "Decide what the Alpha Night button should do while an exercise is running"
+  ],
+  "critical_code_review_comments": [
+    "RegionalExercise.start calls super().start, which builds 12 throwaway Alpha units first. Harmless but wasteful.",
+    "deployment.py REGIONAL_STATIONS duplicates regional_exercise.STATIONS. Use one source to avoid drift.",
+    "_pr_moves BFS is capped at depth 2 (returns 3). Perf is fine (<0.15 s worst case measured). 4->3 ambulance transitions were checked exhaustively and are all solvable in <=3 moves."
+  ],
+  "updated_files": ["/app/backend/day_exercise.py", "/app/backend/tests/test_regional_exercise.py"],
+  "success_rate": {"backend": "100% (47/47) after fix", "frontend": "100% of requested flows"},
+  "seed_data_creation": "none (in-memory exercise state only)",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Regional tests are in tests/test_regional_exercise.py (engine via direct calls with ex.last_tick manipulation, plus WS start/pause/resume/stop for Day=23 crews and Night=17). Canonical Day posts: SDALE=4209, SDCHE=4954, 4399 at SDMOO; PR 4546 is the only S3 ambulance at PRPLA, and 4588/4905 are at PRVAN. Night: 4562 is the only S3 ambulance at PRPLA, 4588 is at PRVAN. The powerline input has no data-testid; use [data-testid=deployment-powerline] input."
+}

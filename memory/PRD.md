@@ -1,0 +1,104 @@
+
+## Update (June 2026)
+- Landing page (`/`) shows the Training CAD picture full screen; the Incident/Regional/Alpha Scenarios buttons are clickable areas on it.
+- Routes: `/cad/incident` (current Scenarios 1-3), `/cad/regional` and `/cad/alpha` (copies of the CAD with empty Scenarios 1-3, defined in `SCENARIO_SETS` in mock/scenarios.js). A Home link sits in the CAD title bar.
+- Backlog: fill in Regional/Alpha scenarios; update Scenario 1 call data from the user's image (on hold); make the Fundamentals buttons work; refactor CADDashboard.
+- Regional Fundamentals button on the landing page now opens `/fundamentals/regional`, which shows the regional map picture full screen with a Home button. Incident and Alpha Fundamentals don't do anything yet.
+- Alpha Fundamentals opens `/fundamentals/alpha`, showing the Ottawa map full screen with a "Main roads | Bases | Deployment" label box in the middle. Both Fundamentals pages share `pages/FundamentalsPage.jsx`.
+- Incident Fundamentals opens `/fundamentals/incident`, showing the call-cycle picture with a "Basics | 10-2000 | Geography" label box in the middle. Each page's label words are set in App.js. All 6 landing buttons now work.
+- Lesson labels are now clickable. Basics/10-2000/Geography (Incident) and Main roads/Bases/Deployment (Regional and Alpha) each open `/fundamentals/:module/:lesson`, a blank lesson page with a title and Back/Home buttons. Each page's picture and lesson list are set in `mock/fundamentals.js`. On the Regional map the labels are part of the picture, so clickable areas sit over them.
+- Backlog: add lesson content and pictures (user will send these later).
+- Regional Fundamentals > Deployment now shows an interactive street map (`components/DeploymentMap.jsx`) drawn from the user's Regional.geojson (`public/assets/regional-deployment.geojson`): Sectors 1-4 and SDG in their own colours, with name labels, hover highlight and an Areas list for showing or hiding each area. A lesson gets this map by adding `geojson` to its entry in `mock/fundamentals.js`.
+- Deployment map now shows 16 Paramedic Base logos and 5 Mobile Paramedic Post logos (`mock/stations.js`, `components/StationMarkers.jsx`). Logos are small and grow as you zoom in. Pointing at a logo shows its name, and the Stations section of the list can show or hide each type. Positions are approximate town locations; edit the lat/lng values in `mock/stations.js` to correct them.
+- Moved 2 Mobile Paramedic Posts: Cornwall (West) to Brookdale Ave & Thirteenth St (45.0288, -74.7532) and Cornwall (North) to Pitt St & Cornwall Centre Rd (45.0626, -74.7645).
+- Deployment map powerline and crews:
+  - **Commands** (`utils/deploymentCommands.js`): `FRT <4-digit unit> <PTU|ATU|PRU>, <PREMB|PRPLA|PRHAW|PRROC|SDCOR>, <EOS 4 digits>` rosters a crew onto its service station. `AP` / `ENP <unit> <post>` draws a thin dashed line and the unit drives along it at 0.35 km per second, then waits at the post. `BSE <unit> [post]` places the unit on top of the station logo. `NTF <unit>` removes it from the map until it is rostered again with FRT.
+  - **Station codes** are in `mock/stations.js` (St-Isidore has no code).
+  - **Map markers** (`components/CrewLayer.jsx`): number on top in a colour box (green BSE, orange AP, blue ENP), then the PRU or ambulance image, then the post, then EOS.
+  - **Day / Night / Shift Change buttons** (`mock/deploymentPresets.js`): each preset is a list of powerline commands. All are empty for now.
+- Crews are only kept in the browser and reset when the page is reloaded.
+- St-Isidore post code is PRSTI. A unit's EOS flashes red when its end of shift is 60 minutes away or less, or has already passed, using the computer's clock. The map legend has a Legend button to fold it away or open it again.
+- Crew markers always show the service station the unit was rostered on with FRT. Sending the unit somewhere with AP, ENP or BSE moves it but doesn't change that label.
+- The Deployment map lesson now fills the whole screen with no title. Back, Home, the presets and the powerline share one toolbar row along the top. Other lesson pages still use the titled layout.
+- Live shared Deployment map:
+  - The backend WebSocket `/api/ws/deployment` (`backend/deployment.py`) now owns the crew list and runs the commands (FRT/AP/ENP/BSE/NTF and presets). It sends every change to all connected users.
+  - The frontend connects through `hooks/useDeploymentSync.js` and reconnects on its own after a dropped connection. It adjusts unit drive times so every computer shows units in the same place even if their clocks differ. The toolbar shows LIVE with the number of people online, or OFFLINE.
+  - There is one shared map for everyone. Units are kept in server memory only and are cleared 30 seconds after the last person leaves, or when the backend restarts.
+  - The command logic now lives only in Python; the JS file `utils/deploymentCommands.js` only works out drive positions.
+- FRT is now written `FRT <unit> <service station>, <PTU|ATU|PRU>, <EOS>`, for example FRT 4178 PRROC, PRU, 1800. Added `OD <unit>`, which removes the unit from the map like NTF until it is rostered again with FRT.
+- Alpha Fundamentals > Deployment now uses the same live map, powerline and presets as Regional, drawn from the user's Ottawa sector file (`public/assets/alpha-deployment.geojson`): West, West Central, North, East, East Central and South.
+  - Each map has its own separate live session (`/api/ws/deployment/{region}`, with region `regional` or `alpha`), so units on one never show on the other.
+  - Alpha bases and posts are empty for now (`ALPHA_STATIONS` in `mock/stations.js`; `REGIONS["alpha"]` in `backend/deployment.py` for station codes, positions and FRT service stations). Until they are added, FRT on the Alpha map replies "no service stations are set up for this map yet".
+- Alpha Deployment map now has the 57 Ottawa locations from the user's Excel sheet: 21 Paramedic Bases, 17 Mobile Paramedic Posts, 4 ARU Posts and 15 PRU Posts, each with its new logo.
+  - The positions are geocoded from OpenStreetMap: civic addresses through Nominatim, and intersections as the point where the two streets meet. About 10 intersections were placed by hand or checked separately.
+  - The data lives in `backend/alpha_stations.json` (read by the server) and `frontend/src/mock/alphaStations.json` (the same file, for the map). Re-run with `backend/scripts/geocode_alpha.py <xlsx> <out.json>`.
+  - FRT on the Alpha map works at any Base code. AP, ENP and BSE work with any of the 57 codes.
+  - Logos at the same spot (for example OTRIC and OPRIC) sit side by side. The legend only lists the logo types that map uses.
+- Calls on the Deployment maps (both Regional and Alpha):
+  - `CALL <R|Y|G|P|O>, <location>` places a siren logo in the priority's colour with a random 3-digit call number under it.
+  - Locations are looked up live on OpenStreetMap by the server (`backend/geocode.py`), limited to each map's area. Intersections work with "&".
+  - `NTF <unit> <call#>` assigns the unit to the call; the call number is required and the unit stays where it is.
+  - `ENR <unit>` drives the unit to its NTF call.
+  - `ARR <unit>` hides the unit and removes the call's siren.
+  - `OTF <unit>` brings the unit back at the call location.
+  - AP, ENP and BSE also work from NTF, ENR or OTF.
+  - More than one crew can be on a call; others still NTF/ENR keep driving to its spot after it's removed.
+  - OD still removes a unit entirely.
+  - Status colours: NTF purple, ENR red, OTF teal.
+- Alpha Fundamentals > Bases is now a private practice map (`components/BasesPracticeMap.jsx`, `hooks/useBasesPractice.js`). Each employee practises on their own and nothing is shared.
+  - It opens showing all 57 posts and bases with the sectors. The top buttons are Post Practice and Sector Practice.
+  - **Post Practice:** the map starts with no sectors and only OTHQ, with 4172 BSE there. Each `ENP 4172 <code>` reveals that priority post and drives 4172 to it. The counter goes up to 37: the 40 priority slots minus 3 repeats (OTBEX, OTGLA and OTHUN each appear twice).
+  - **Sector Practice:** sectors are shown and a random sector flashes. The employee must ENP 4172 to the highest open priority post in that sector. The first wrong answer in a sector just says "try again". From the second wrong answer on, the correct post flashes red. This resets with each new sector. A right answer drives 4172 there and picks a new random sector. Once all 37 posts are placed the map resets and it carries on.
+  - The priority list is in `mock/priorityPosts.js`. Code fixes: OTGI is OTBEX, OTSTL is OTSTI, OTCLP is OTCP. The list's sector names "Central West/East" are matched to the map's "West/East Central".
+- Regional Fundamentals > Bases is now a private practice map (`RegionalBasesPractice` in `components/BasesPracticeMap.jsx`, `hooks/useRegionalPractice.js`, rules in `mock/regionalPriority.js`, side panel in `components/PracticePanels.jsx`).
+  - It opens showing all 22 regional posts and bases. Moose Creek was added as SDMOO, a mobile post, on both the frontend and backend.
+  - **Post Practice:** reveal all 22 SDG/PR priority posts with ENP 4172, starting at SDCOR.
+  - **Sector Practice:** each round picks SDG or PR and Day or Night at random, plus a random level. The panel lists the units with their type and service station; the trainee types `ENP <unit> <post>`.
+    - **SDG:** ambulances must follow the post list in order, and the PRU goes to its PRU post. Cornwall 2nd, 3rd and 5th are SDCOR, and Cornwall Roam is SDCOW.
+    - **PR:** any order, using the proposed table. The user will send the final PR rostering table later.
+    - Wrong answers follow the same two-try rule, with the correct post flashing red on the second miss. A new round starts 3 seconds after a round is complete.
+  - **Units:** SDG ambulances come from the Day roster (12) and Night roster (8). PR units are fixed 49xx numbers per the 4.5 schedule (Embrun 4901-4905, Rockland 4911-4915, Plantagenet 4921-4926, Hawkesbury 4931-4935). The SDG PRU uses placeholder number 4399.
+- Shared refactor: `utils/practice.js` provides `makeCrew` and `driveTo`. Practice hooks return `crews`, `visibleCodes` and `flashSectors`.
+- Alpha Fundamentals > Main roads: Ottawa Roads quiz (`components/RoadsQuizMap.jsx`, `RoadsQuizHud.jsx`, `hooks/useRoadsQuiz.js`).
+  - 56 roads in `mock/ottawaRoads.json`, each with a tier, aliases and a landmark clue. Geometry is in `public/assets/ottawa-roads.geojson`, fetched from Overpass with `backend/scripts/fetch_roads.py`; Baseline and Vanier Parkway came from Nominatim.
+  - The quiz is endless with 3 lives and no timer. Every 5 correct answers raises the level (max 5), and each level adds harder roads; level 4+ adds landmark clue questions. Scoring is 100×level + 20×streak, and the best score is saved in the browser.
+  - The level and score box sits in the bottom-right corner.
+  - Question types: "name" (the road is highlighted and the user types its name; no street type needed), "find" (click the road within 14 px; typing shows a hint to click instead) and "clue" (type or click). After a wrong answer the map flies to the correct road.
+  - The quiz uses Esri Light Gray base tiles, which have no labels, so road names aren't given away.
+- Fixed (testing iteration 1): PR Sector Practice could become impossible to finish. An answer is now accepted only if the remaining units can still fill the remaining slots, and the hint uses the same check.
+- Regional Fundamentals > Main roads now has the SDG & Prescott-Russell Roads quiz. It reuses `RoadsQuizMap`, now configured per region through `ROADS_QUIZ` in `pages/LessonPage.jsx`.
+  - 30 roads in `mock/regionalRoads.json`: highways 401, 417, 138, 31, 34 and 43, County Road 2 and Old Highway 17, main streets in Cornwall, Hawkesbury, Rockland, Embrun, Casselman and Winchester, the Long Sault Parkway, and hospital streets (McConnell, Ghislain, Louise).
+  - Geometry is in `public/assets/regional-roads.geojson`, fetched with `fetch_roads.py` (which now supports `ref`, `bbox` and a default bbox argument). It is then clipped to the regional service area with `backend/scripts/clip_regional_roads.py`.
+  - The best score is kept separately from the Ottawa quiz.
+  - Known gap: Highway 31 has only a few pieces inside the region.
+
+## 2026-06 — Incident Fundamentals → Basics: Unit Status Drill
+- Route /fundamentals/incident/basics (practice: 'status') renders `StatusDrill` (no map): Powerline, Unit queue, Pending Incidents, Incidents.
+- Files: components/StatusDrill.jsx, hooks/useStatusDrill.js, mock/statusDrill.js; UnitQueue got `hideControls` prop + row testids.
+- Starts with 9 random 41XX units (NTF, AVA, ENR, ARR, STG, PTC, DPT, ARD, TOC), each non-AVA on a random call in Incidents queue.
+- Intro modal explains stages; one task at a time; wrong move blocked, answer revealed after 2 tries; endless correct/mistake counters.
+- Flow: AVA→NTF→ENR→(STG)→ARR→(PTC)→DPT(full hospital format)→ARD→TOC→AVA. AVA closes the call. After 20s AVA a new pending call (3-digit) is created and an NTF task is issued; NTF moves call pending→incidents.
+- Timers pause until Start. Self-tested via browser automation.
+
+## 2026-06 — Alpha Deployment "Day" exercise (SHARED via WebSocket)
+- Day button on Alpha deployment map sends {type:'exercise', action:'start'}; engine in backend/day_exercise.py (DayExercise), hooked in deployment.py hub (tick loop 0.5s, pause/resume/stop). Regional Day unchanged.
+- 12 units 41XX ATU/PTU EOS 1700–2100 on posts #1–12; random events: siren call (R/Y/G/P/O, 3-digit) or AVA unit (hospital/home station/random spot). Coverage random-walks 0–24.
+- NTF → ENR after 3s (1 km/s) → unit+call removed on arrival. 10s after NTF non-compliant sectors flash (path.sector-flash). No move needed → 30s then "Good job".
+- AP/ENP moves graded: wrong = blocked + mistake; best = Good job; acceptable = "Accepted… better because…". Uses coverage table, 40-position priority list w/ alternates, groups 7–9 and 10–12, fixed posts (base type), repeat-move penalty, EOS≤2h home-station preference. Sim clock starts 15:00–16:00.
+- Post sectors come from the priority list (backend/alpha_sectors.json used for off-post AVA units).
+- Tests: /app/backend/tests/test_day_exercise.py, /app/test_reports/iteration_2.json (broadcast-on-blocked-move bug fixed after).
+
+## 2026-06 — Day exercise: 3-move chain grading
+- After NTF or AVA unit appears a 10s window opens; up to 3 AP/ENP moves execute immediately and are graded together at window end (_assess).
+- Pass = all sectors compliant, AVA deployed, first uncovered priority position filled (nominal/group/alternate or EOS home), and moves == minimum (_min_moves BFS) — one extra move allowed only if it brings the earliest-EOS crew (EOS within 2h) closer to OTHQ.
+- Fail = whole chain undone (crews restored), mistake +1, explanation + what's still needed. No moves + compliant → praise 30s after NTF; no moves + non-compliant → flash, next move opens a new window.
+- Tests: tests/test_day_exercise.py (25), /app/test_reports/iteration_3.json (2 bugs fixed after).
+- 2026-06: All Day exercise units have service station OTHQ (home station = OTHQ; 'home' AVA spawns at OTHQ).
+
+## 2026-06 — Regional Deployment Day & Night exercises (shared)
+- backend/regional_exercise.py: RegionalExercise(DayExercise) with roster from user's Book 26.xlsx (Day/Night), SDG all SDCOR + placeholder SDG PRU 4399.
+- SDG: ordered post list by SDG ambulance level + PRU post map. PR: ≤3 ATU/PTU → level 0–3 rules; 4+ → sector rule (S1 PREMB/PRCAS/PRLIM, S2 PRROC/PRBOU/PRWEN, S3 PRPLA/PRALF/PRSTI, S4 PRHAW/PRVAN; primary ATU/PTU, extras to own secondary, PRU/Sierra to mobile or secondary, borrow from sector with >1).
+- New AVA units are only roster units returning from calls. Units must deploy within their own service. EOS extra moves (toward own service station) allowed up to the 3-move cap.
+- Frontend: Regional Day/Night buttons send {type:'exercise', action:'start', period}; presets ignored while an exercise runs.
+- Tests: tests/test_regional_exercise.py + test_day_exercise.py (47 pass), report iteration_4.json.
+- 2026-06: Regional exercise rule update — Sierra uses PRU logo. S4: PRHAW primary, PRVAN 2nd, 3rd+ ATU/PTU → PRHAW. S3: ATU/PTU at PRALF (primary), PRU/Sierra at PRSTI when PRALF has an ATU/PTU (else PRALF); PRPLA only allowed for units within 30 min of EOS (counts as S3 coverage). PRPLA in level 0–3 rules replaced with PRALF. 50 backend tests pass.

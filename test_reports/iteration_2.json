@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the Alpha Day deployment exercise: 12 pytest tests (engine unit tests plus WebSocket integration over the public URL, all passing) and 2 Playwright runs (1920x1080, including a second browser context). Working: Day start (panel, 12 crew markers numbered 41XX on posts 1-12, ATU/PTU, EOS 1700-2100); first event about 4 s after start (call marker or AVA unit, with feedback text); NTF -> ENR after about 3 s (marker title=ENR); after an OTCAT NTF at level 11, 'Not compliant: North' appears after 10 s and the North sector turns red (path.sector-flash); AP <OTWC unit> OTCAT is blocked with an explanation; AP <OTKAN unit> OTCAT is accepted ('Accepted ... better because ...'); NTF of a rural unit (OTKAN) -> any AP blocked as unnecessary, then after 30 s Correct+1 and the next event; AVA unit: low-priority post blocked, first uncovered post (#13 OTGLA at level 12, #10 OTKAN at level 11) accepted (engine test); Pause freezes the clock and blocks commands ('Exercise is paused - press Resume'), Resume works; End clears the panel and the map for every client; two contexts see the same markers, feedback and End; the Regional Day button gives no exercise ('Day preset is not built yet'); a regional WS exercise start is rejected; Incident Basics still loads. One real bug: blocked (wrong) moves do not broadcast state, so the Mistakes counter and the 'Wrong - blocked' feedback in the panel are not updated.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "WS /api/ws/deployment/alpha (DeploymentHub.handle)", "issue": "A command that fails (ok=False) only sends a 'result' to the sender and does not broadcast. During the exercise a blocked move still changes the state (mistakes += 1, feedback = 'Wrong - ... blocked'), but no client gets it. Seen in the UI: after a blocked AP, Mistakes stayed at 0 and the panel still showed the old feedback. After 3 blocked moves the UI showed Mistakes: 1 (it only updated when an unrelated broadcast happened). Other users never see the mistake until the next broadcast.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "DeploymentHub._clear_if_empty", "issue": "Each disconnect that leaves the hub empty starts its own 30 s timer, and these timers are never cancelled. If users leave, rejoin and leave again, an older timer can clear the state earlier than 30 s after the last user left. Minor."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DayExercisePanel mistakes/feedback", "issue": "Not updated after a blocked move. This is caused by the backend broadcast bug above. The reason is still shown in deployment-command-result.", "selector": "[data-testid=day-exercise-mistakes], [data-testid=day-exercise-feedback]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Alpha deployment map", "issues": ["ENR travel is slow for far calls (0.35 km/s; a West call from OTCAT took more than 60 s), so the unit and call markers stay on the map a long time. Acceptable, just noting it.", "Unit markers around the Ottawa core overlap heavily at the default zoom, which makes 41XX labels hard to read."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_day_exercise.py", "/app/test_reports/pytest/pytest_day_exercise.xml"],
+  "action_items": [
+    "In deployment.py handle(): after an exercise command, broadcast even when ok is False (e.g. if ok or self.exercise.active: await self.broadcast()), so that mistakes and the 'Wrong' feedback reach all clients.",
+    "Optional: keep a single clear timer (cancel the pending task when a client connects)."
+  ],
+  "critical_code_review_comments": [
+    "deployment.handle broadcasts only when ok is True. In exercise mode a failed command still changes the state (mistakes, feedback).",
+    "During the 'hold' phase a blocked unnecessary move adds a mistake, but the 30 s praise still adds correct+1. Probably intended.",
+    "AVA units count toward coverage in the sector where they are sitting (sector_at), before they are posted. Make sure this is intended."
+  ],
+  "updated_files": ["/app/backend/tests/test_day_exercise.py"],
+  "success_rate": {"backend": "100% (12/12 pytest); 1 broadcast bug found in UI", "frontend": "92%"},
+  "seed_data_creation": "None. Exercise state is in memory and was ended with End/stop.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Engine tests import day_exercise directly and advance time by setting ex.last_tick = time.time()-sec and then calling tick. In Playwright, open a spy WebSocket in the page (window.__st) to read unit numbers and posts. A crew marker's status is in the title of its first span. The first event can be an AVA unit (about 45%); restart Day until a call appears.",
+  "rca of the issue": "Blocked-move counter: DayExercise._deploy increments mistakes and sets feedback, then returns (False, msg). DeploymentHub.handle sends a 'result' only to the sender and skips broadcast() when ok is False. To reproduce: start Day, wait for a call, NTF the OTCAT unit, then AP the OTWC unit to OTCAT; the panel still shows Mistakes: 0. Fix: broadcast after every exercise command."
+}

@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the new window-based chain grading in the Alpha Day exercise. Backend: rewrote /app/backend/tests/test_day_exercise.py for the new behaviour (25 tests: engine unit tests that advance time with last_tick, plus WS integration). 23 pass and 2 fail, and both failures are real bugs. Frontend: one Playwright run with 2 tabs at 1920x1080, all checked flows working. Working: a 10 s window opens after NTF and after an AVA unit appears (day-exercise-window shows 'Assessment in Xs · moves n/3'); moves run immediately ('Move n/3 recorded', unit drives); a 4th move is rejected ('Maximum 3 moves'); a wrong chain is undone at window end (crews back on their posts, Mistakes +1, 'Wrong – [...] undone: ...', path.sector-flash on the map); a correct single move gives Correct +1 with 'Good job' or 'Accepted ... better because'; 2 moves when 1 is enough are undone ('could be done in 1 move; you used 2'); an extra move that brings the earliest-EOS crew (within 2 h) closer to OTHQ is accepted ('Extra move accepted'); an EOS more than 2 h away does not count; moving the EOS crew further from OTHQ is undone; no move and compliant gives 'Good job – no deployment move was needed' after about 30 s; no move and non-compliant gives 'Coverage not restored within 10 s' plus flash, and the next move opens a new 10 s window; an AVA unit not deployed, or sent to a low-priority post, is undone; a posted unit moved instead of the AVA is undone; a move while a call waits for NTF is rejected; Pause freezes the countdown; End clears both tabs; Mistakes, Correct and feedback reach the second tab.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "day_exercise._assess (AVA priority check) / assign()", "issue": "An AVA unit sent to an approved alternate post is wrongly undone. Example at level 12: AP <AVA> OTSTP, the alternate for #13 OTGLA, gives 'Wrong – undone: #13 OTGLA ... is still empty'. Cause: assign() first matches every exact post, so the OTSTP crew is used for position #16 OTSTP. It is never tried as the alternate for #13, so idx 12 is never in assign(crews). Most alternates are also priority posts lower down the list, so this hits nearly every alternate. _judge() would have said 'Accepted – approved alternate', but _assess undoes the chain first. Test: TestAva::test_ava_to_alternate_accepted.", "priority": "HIGH"},
+      {"endpoint": "day_exercise._assess / tick (phase 'deploy')", "issue": "The exercise can get stuck. After an NTF that leaves coverage compliant, a move that was not needed is undone ('could be done in 0 moves; you used 1') and phase is set to 'deploy' with no violations and no AVA unit. tick() only creates new events in phase 'idle', and in 'deploy' any new move will also be wrong, so the exercise never moves on. The same happens after a 'hold' phase move is undone. Test: test_unneeded_move_undone_does_not_stall_exercise.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "day_exercise._assess", "issue": "When the EOS rule applies (eos_ok), every extra move is accepted, including unrelated ones. Example: AP KAN OTCAT (the fix) + AP <EOS crew> OTIND + AP NAV OTSTP (pointless; it empties an East post) was graded 'Good job ... Extra move accepted'. Consider allowing only the moves that are needed plus the EOS move."},
+      {"endpoint": "day_exercise._assess message", "issue": "When no move was needed, the text says 'this could be done in 0 moves; you used 1'. Clearer: 'no move was needed – every sector already met the minimum'."},
+      {"endpoint": "day_exercise._assess undo message", "issue": "After an undo the message explains only the new deficit (e.g. 'leaves East Central below...'), while the flash shows North, the original deficit. The text does not say that North still needs cover."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Alpha deployment map", "issues": ["Undone crews jump back to their posts instantly. Acceptable, but an animation would make the undo clearer.", "Unit markers in the Ottawa core still overlap heavily (same as the previous iteration)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_day_exercise.py", "/app/test_reports/pytest/pytest_day_exercise.xml"],
+  "action_items": [
+    "Fix the alternate/interchangeable check for AVA deployment in _assess: accept the chain if the AVA's final post is in the group or alternates of idx (from accepted_posts(idx)), instead of relying on assign(crews), which prefers exact posts. Or change assign() so a crew can fill a higher-priority empty position through an alternate.",
+    "Fix the stuck state: after an undo that leaves no violations and no AVA unit, set phase to 'idle' (with event_at = t + 4) or to 'hold', not 'deploy'.",
+    "Optional: when eos_ok, still limit extra moves to the needed moves plus the earliest-EOS crew move; improve the '0 moves' wording."
+  ],
+  "critical_code_review_comments": [
+    "assign() uses greedy exact matching. A crew on a lower-priority post that is also the alternate for a higher-priority empty post is never counted for the higher one. This affects first_uncovered and the AVA grading.",
+    "Phase 'deploy' has no exit apart from a new move. Any undo that ends in compliant coverage stalls the exercise.",
+    "_min_moves explores only depth 2 and returns 3 otherwise. It was fast in testing (under 0.01 s at level 26). tick() runs synchronously inside the async loop, which is fine at this cost."
+  ],
+  "updated_files": ["/app/backend/tests/test_day_exercise.py"],
+  "success_rate": {"backend": "92% (23/25; the 2 failures are real bugs)", "frontend": "100% of the tested UI flows"},
+  "seed_data_creation": "None. Exercise state is in memory and was ended with End.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Engine tests use the helpers _setup(clock, eos), _ntf_cat and _end_window (advance 10.2 s) in test_day_exercise.py. To test the EOS rule, set clock0=960 and give the crew eos '1700'. In Playwright, use add_init_script to wrap WebSocket and keep the last state in window.__st. The powerline input is '[data-testid=deployment-powerline] input'. The first event is an AVA unit about 45% of the time; click Day again until a call appears.",
+  "rca of the issue": "Alternate bug: start the exercise, spawn an AVA unit (eos 2100), run AP <ava> OTSTP and wait 10 s. The result is undone, because assign() puts the OTSTP crew on #16 in the exact-match pass. Stall bug: NTF the OTKAN unit, AP the OTNAV unit to OTGLA, wait 10 s. The move is undone and phase stays 'deploy' forever with no new events."
+}

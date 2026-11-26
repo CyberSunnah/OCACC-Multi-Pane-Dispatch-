@@ -1,0 +1,35 @@
+{
+  "summary": "Frontend tests (Playwright, 1920x1080) of the Roads quiz, Regional Bases practice and Alpha Bases practice, plus a regression check of the live Regional/Alpha Deployment maps over the backend WebSocket. Almost everything works. ROADS QUIZ: start card, the stats panel (score, 3 hearts, streak, level stars, best), name questions, find questions, clue questions (typed and clicked), scoring (100*level + streak*20), LEVEL UP every 5 correct answers up to level 5 with 5 stars, losing lives, game over card, Play again, and the best score kept in localStorage after a reload all pass. REGIONAL BASES: browse shows 22 markers. Post Practice counts 1/22 up to 22/22 and rejects unknown codes, the wrong unit and bad syntax. Sector Practice ran 6 rounds covering SDG Day, SDG Night, PR Day and PR Night; the first wrong try shows no flash, the second flashes the correct post (wrong-post-<CODE>), and a new round starts after 3 s. One logic bug: a PR Day Level 2 round can become impossible to finish (details below). ALPHA BASES: the two-try flash rule works across 4 sectors. REGRESSION: both deployment maps show 'LIVE · 1 online'; FRT, CALL, NTF, ENR, ARR, OTF and OD all succeed on the regional map.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "useRegionalPractice / regionalPriority PR_RULES Day L2", "issue": "A PR Day Level 2 round can become impossible to finish. The light units (PRU 4905 and Sierra 4925) may be posted to two of the three primary posts (PREMB/PRROC/PRHAW). The ambulance slots allow only those three posts, so after one ambulance takes the last free one, the second ambulance has nowhere to go. Every ENP then returns 'No post is needed for a Ambulance right now – use another unit' while the panel shows 'Filled 3/4'. The user's only way out is to restart. Reproduced: ENP 4905 PREMB, ENP 4925 PRROC, ENP 4901 PRHAW, then ENP 4931 <any> is rejected.", "selector": "[data-testid=practice-misses]", "priority": "HIGH"},
+      {"component": "useRegionalPractice hintPost message", "issue": "Grammar: 'No post is needed for a Ambulance' should read 'an Ambulance'. The message is also misleading in the case above, because a slot is still open.", "selector": "[data-testid=deployment-command-result]", "priority": "LOW"},
+      {"component": "Roads quiz find mode", "issue": "Typing in the powerline during a find question does nothing: no feedback, the input just clears. This matches the spec, but the user gets no hint to click the map instead.", "selector": "[data-testid=deployment-powerline] input", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Regional Sector Practice panel", "issues": ["'Wrong tries' is a running total for the whole session and never resets between rounds. This may be intended; consider showing a per-round count."]},
+      {"screen": "Roads quiz correct reveal (find/clue)", "issues": ["After a correct find or clue answer the map does not pan to the road, so the green highlight can sit partly off-screen (seen with Trim Rd)."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/quiz_getq.js", "/app/tests/practice_getp.js", "/app/tests/quiz_helpers.py"],
+  "action_items": [
+    "Fix the PR Day Level 2 dead end. Options: reserve the ambulance slots first (do not let light units take a primary post if fewer primary posts would be left than open ambulance slots), or give the light slots posts that do not overlap the ambulance posts, or check that a match still leaves the round solvable.",
+    "Fix the 'a Ambulance' wording (use an/a based on the unit type label).",
+    "Optional: show a hint such as 'Click the road on the map' when the user types during a find question."
+  ],
+  "critical_code_review_comments": [
+    "useRegionalPractice.matchSlot (unordered branch) assigns slots greedily with no lookahead, which causes the dead end above. Night L2 is safe because 3 units share the same 3 posts.",
+    "useRoadsQuiz.resolve calls setBest and localStorage.setItem inside the setScore updater function. Side effects in a state updater can run twice under StrictMode; harmless here, but better moved out (e.g. a useEffect on score).",
+    "normalize() turns 'Saint' into 'ST' and then strips 'ST' as a street type, so typing just 'Laurent' is accepted for St. Laurent Blvd. A minor leniency.",
+    "BasesPracticeMap WrongMarker uses stations.find(...) without a null check. If wrong.code were ever undefined or unknown, s.code would throw. This cannot happen today, because the !hint check comes first."
+  ],
+  "updated_files": ["/app/tests/quiz_getq.js", "/app/tests/practice_getp.js", "/app/tests/quiz_helpers.py"],
+  "success_rate": {"backend": "N/A (WebSocket regression passed)", "frontend": "95%"},
+  "seed_data_creation": "None. The regional deployment WebSocket got crew 4178 and call 421 (in-memory state); 4178 was removed with OD 4178. Call 421 stays in memory until no clients are connected, then the hub clears itself.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Quiz state is read from the React tree by walking from #root __reactContainer -> stateNode.current down to the fiber whose memoizedProps.q.start exists (/app/tests/quiz_getq.js). Do NOT use the DOM node __reactFiber; it can be stale. Practice state: same approach looking for memoizedProps.p.command (/app/tests/practice_getp.js). To click a road in find mode: road paths are '.leaflet-overlay-pane path[stroke=\"#475569\"]' in the same order as features in /assets/ottawa-roads.geojson; take getPointAtLength + getScreenCTM and click with page.mouse; zoom out if the road is off-screen. To reproduce the PR Day L2 bug, click Sector Practice repeatedly until the round is 'PR · Day · Level 2'.",
+  "rca of the issue": "PR Day L2 dead end: in PR_RULES.Day[2] the light slots allow PREMB/PRROC/PRALF/PRHAW, which overlap the ambulance slots' PRIMARY_124 (PREMB/PRROC/PRHAW). matchSlot accepts any post that is not taken, so two light units can use up 2 of the 3 primary posts, leaving 1 post for 2 ambulances. Mitigation: when matching a light unit, reject a primary post if (primary posts left - 1) < open ambulance slots."
+}
